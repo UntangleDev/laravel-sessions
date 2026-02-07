@@ -1,0 +1,39 @@
+{
+  "name": "untangledev/laravel-sessions",
+  "description": "Active session management, device tracking, and selective revocation for Laravel.",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": "^8.1",
+    "illuminate/support": "^10.0|^11.0|^12.0",
+    "illuminate/database": "^10.0|^11.0|^12.0",
+    "illuminate/session": "^10.0|^11.0|^12.0",
+    "illuminate/console": "^10.0|^11.0|^12.0"
+  },
+  "require-dev": {
+    "orchestra/testbench": "^8.0|^9.0|^10.0",
+    "phpunit/phpunit": "^10.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "UntangleDev\\LaravelSessions\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "UntangleDev\\LaravelSessions\\Tests\\": "tests/"
+    }
+  },
+  "extra": {
+    "laravel": {
+      "providers": [
+        "UntangleDev\\LaravelSessions\\LaravelSessionsServiceProvider"
+      ]
+    }
+  },
+  "suggest": {
+    "geoip2/geoip2": "Required for MaxMind geolocation lookups."
+  },
+  "minimum-stability": "dev",
+  "prefer-stable": true
+}
