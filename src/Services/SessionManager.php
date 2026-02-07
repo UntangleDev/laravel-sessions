@@ -15,6 +15,7 @@ use UntangleDev\LaravelSessions\Enums\EvictionStrategy;
 use UntangleDev\LaravelSessions\Events\DeviceTrusted;
 use UntangleDev\LaravelSessions\Events\SessionLimitReached;
 use UntangleDev\LaravelSessions\Events\SessionRevoked;
+use UntangleDev\LaravelSessions\Models\DeviceTrust;
 use UntangleDev\LaravelSessions\Models\Session;
 
 class SessionManager
@@ -83,20 +84,67 @@ class SessionManager
 
     public function trust(Session $session, CarbonInterface|DateTimeInterface|\DateInterval|int|null $ttl = null): Session
     {
-        $session->trusted_until = $this->resolveTrustedUntil($ttl);
-        $session->save();
+        $trustedUntil = $this->resolveTrustedUntil($ttl);
+        $scope = $this->trustScope();
 
-        event(new DeviceTrusted($session, $session->trusted_until));
+        if ($scope === 'device' && $session->fingerprint && $session->user_id) {
+            DeviceTrust::query()->updateOrCreate(
+                ['user_id' => $session->user_id, 'fingerprint' => $session->fingerprint],
+                ['trusted_until' => $trustedUntil]
+            );
 
-        return $session;
+            Session::query()
+                ->where('user_id', $session->user_id)
+                ->where('fingerprint', $session->fingerprint)
+                ->update(['trusted_until' => $trustedUntil]);
+        } else {
+            $session->trusted_until = $trustedUntil;
+            $session->save();
+        }
+
+        event(new DeviceTrusted($session, $trustedUntil));
+
+        return $session->refresh();
     }
 
     public function untrust(Session $session): Session
     {
-        $session->trusted_until = null;
-        $session->save();
+        $scope = $this->trustScope();
 
-        return $session;
+        if ($scope === 'device' && $session->fingerprint && $session->user_id) {
+            DeviceTrust::query()
+                ->where('user_id', $session->user_id)
+                ->where('fingerprint', $session->fingerprint)
+                ->delete();
+
+            Session::query()
+                ->where('user_id', $session->user_id)
+                ->where('fingerprint', $session->fingerprint)
+                ->update(['trusted_until' => null]);
+        } else {
+            $session->trusted_until = null;
+            $session->save();
+        }
+
+        return $session->refresh();
+    }
+
+    public function resolveDeviceTrust(Session $session): ?CarbonInterface
+    {
+        if (!$session->fingerprint || !$session->user_id) {
+            return null;
+        }
+
+        $record = DeviceTrust::query()
+            ->where('user_id', $session->user_id)
+            ->where('fingerprint', $session->fingerprint)
+            ->first();
+
+        if (!$record || !$record->trusted_until) {
+            return null;
+        }
+
+        return $record->trusted_until;
     }
 
     public function enforceLimit(Authenticatable $user, ?string $currentSessionId = null): void
@@ -183,5 +231,10 @@ class SessionManager
     private function isDatabaseDriver(): bool
     {
         return config('session.driver') === 'database';
+    }
+
+    private function trustScope(): string
+    {
+        return strtolower((string) config('laravel-sessions.trust.scope', 'device'));
     }
 }

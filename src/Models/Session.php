@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use UntangleDev\LaravelSessions\Collections\SessionCollection;
 use UntangleDev\LaravelSessions\Contracts\CurrentSessionIdResolver;
 use UntangleDev\LaravelSessions\Contracts\GeoLocator;
+use UntangleDev\LaravelSessions\Models\DeviceTrust;
 use UntangleDev\LaravelSessions\Services\SessionManager;
 use UntangleDev\LaravelSessions\Support\UserAgentParser;
 
@@ -23,6 +24,7 @@ class Session extends Model
         'last_active_at' => 'datetime',
         'started_at' => 'datetime',
         'trusted_until' => 'datetime',
+        'anomaly_detected_at' => 'datetime',
     ];
 
     public function getTable(): string
@@ -86,11 +88,33 @@ class Session extends Model
 
     public function isTrusted(): bool
     {
+        $scope = strtolower((string) config('laravel-sessions.trust.scope', 'device'));
+
+        if ($scope === 'device' && $this->fingerprint && $this->user_id) {
+            $record = DeviceTrust::query()
+                ->where('user_id', $this->user_id)
+                ->where('fingerprint', $this->fingerprint)
+                ->first();
+
+            if ($record?->trusted_until) {
+                return $record->trusted_until->isFuture();
+            }
+        }
+
         if (!$this->trusted_until) {
             return false;
         }
 
         return $this->trusted_until->isFuture();
+    }
+
+    public function isAnomalous(): bool
+    {
+        if ($this->anomaly_detected_at) {
+            return true;
+        }
+
+        return (int) ($this->anomaly_count ?? 0) > 0;
     }
 
     public static function revoke(string $sessionId): void

@@ -5,3 +5,4 @@
 /.phpunit.cache/
 /.DS_Store
 composer.lock
+/dev-app/

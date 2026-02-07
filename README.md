@@ -21,7 +21,7 @@ Publish config and migrations:
 php artisan vendor:publish --tag=laravel-sessions
 ```
 
-Note: this package only ships a `session_metadata` migration and never touches Laravel’s `sessions` or `users` tables.
+Note: this package ships migrations for `session_metadata` and `session_device_trusts` (plus add-on columns) and never touches Laravel’s `sessions` or `users` tables.
 
 ## Quick Start
 1. Run the migration (creates the `session_metadata` table).
@@ -55,6 +55,9 @@ Optional privacy and tracking settings:
     'capture_user_agent' => true,
     'ip_mode' => 'full', // full | anonymized | none
     'require_persisted' => false, // database driver only
+    'detect_anomalies' => true,
+    'anomaly_action' => 'event', // none | event | revoke
+    'revoke_on_logout' => true,
 ],
 'geo' => [
     'resolve_on_track' => true, // disable to only resolve manually
@@ -106,7 +109,11 @@ $session->device;
 $session->location;
 $session->last_active_at;
 $session->started_at;
+$session->anomaly_detected_at;
+$session->anomaly_count;
 $session->isCurrent();
+$session->isTrusted();
+$session->isAnomalous();
 ```
 
 Example controller usage:
@@ -124,6 +131,7 @@ public function sessions()
         'last_active_at' => $session->last_active_at,
         'is_current' => $session->isCurrent(),
         'is_trusted' => $session->isTrusted(),
+        'is_anomalous' => $session->isAnomalous(),
     ]);
 }
 ```
@@ -147,6 +155,8 @@ Session::untrust($session);
 $session->isTrusted();
 ```
 
+By default, trust is device-scoped (based on fingerprint) and will apply to new sessions from the same device. You can switch to session-scoped trust in config.
+
 Example “log out everywhere else”:
 
 ```php
@@ -166,6 +176,17 @@ Concurrency limits:
 'sessions' => [
     'max_active' => 5,
     'eviction' => 'oldest', // or 'prevent' (also accepts \UntangleDev\LaravelSessions\Enums\EvictionStrategy)
+],
+
+'trust' => [
+    'scope' => 'device', // device | session
+],
+
+'inactivity' => [
+    'enabled' => false,
+    'max_idle_minutes' => 60,
+    'max_session_hours' => null,
+    'action' => 'revoke', // revoke | event | none
 ],
 ```
 
@@ -198,6 +219,8 @@ $schedule->command('sessions:prune --orphans --days=0')->daily();
 - `SessionLimitReached`
 - `DeviceTrusted`
 - `SessionTrackingSkipped` (opt-in via config)
+- `SessionAnomalyDetected`
+- `SessionInactivityDetected`
 
 ## License
 MIT

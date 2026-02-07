@@ -6,6 +6,8 @@ By default, the package stores:
 - User agent
 - Device fingerprint (derived from IP subnet + UA)
 - Optional location string
+- Anomaly metadata (timestamp and count)
+- Device trust records (fingerprint + trusted_until)
 
 ## Minimizing Data
 Use configuration to reduce personal data:
@@ -18,6 +20,12 @@ Use configuration to reduce personal data:
     'capture_ip' => false,
     'capture_user_agent' => false,
     'ip_mode' => 'none',
+    'detect_anomalies' => false,
+    'revoke_on_logout' => false,
+],
+
+'trust' => [
+    'scope' => 'session',
 ],
 ```
 

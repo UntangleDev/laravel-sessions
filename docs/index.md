@@ -10,6 +10,7 @@ All documentation lives in the `docs/` folder. Start here:
 - `docs/security.md`
 - `docs/release.md`
 - `docs/troubleshooting.md`
+ - `dev-app/` (local integration app; gitignored)
 
 ## Overview
 `laravel-sessions` adds first-class session metadata to Laravel so you can list devices, revoke sessions, and manage trust and concurrency limits.

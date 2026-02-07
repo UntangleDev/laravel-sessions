@@ -10,6 +10,32 @@ The config file is `config/laravel-sessions.php`.
 ],
 ```
 
+## Tables
+```php
+'tables' => [
+    'metadata' => 'session_metadata',
+    'driver' => 'sessions',
+    'device_trusts' => 'session_device_trusts',
+],
+```
+
+## Trust Scope
+```php
+'trust' => [
+    'scope' => 'device', // device | session
+],
+```
+
+## Inactivity
+```php
+'inactivity' => [
+    'enabled' => false,
+    'max_idle_minutes' => 60,
+    'max_session_hours' => null,
+    'action' => 'revoke', // revoke | event | none
+],
+```
+
 ## Middleware
 ```php
 'middleware' => [
@@ -26,6 +52,9 @@ The config file is `config/laravel-sessions.php`.
     'capture_user_agent' => true,
     'ip_mode' => 'full', // full | anonymized | none
     'require_persisted' => false,
+    'detect_anomalies' => true,
+    'anomaly_action' => 'event', // none | event | revoke
+    'revoke_on_logout' => true,
 ],
 ```
 

@@ -24,8 +24,11 @@ $session->device;
 $session->location;
 $session->last_active_at;
 $session->started_at;
+$session->anomaly_detected_at;
+$session->anomaly_count;
 $session->isCurrent();
 $session->isTrusted();
+$session->isAnomalous();
 ```
 
 ## Resolve Location On Demand
@@ -47,6 +50,20 @@ Session::revokeAll($user);
 ```php
 Session::trust($session, ttl: 90); // days
 Session::untrust($session);
+```
+
+Trust is device-scoped by default (based on fingerprint). Set `trust.scope` to `session` if you prefer session-only trust.
+
+## Inactivity Timers
+Enable inactivity timers to revoke or notify on idle sessions or max session age.
+
+```php
+'inactivity' => [
+    'enabled' => true,
+    'max_idle_minutes' => 30,
+    'max_session_hours' => 12,
+    'action' => 'revoke', // revoke | event | none
+],
 ```
 
 ## Concurrency Limits

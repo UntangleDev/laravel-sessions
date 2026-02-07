@@ -9,6 +9,8 @@ use Illuminate\Http\Request;
 use Illuminate\Session\DatabaseSessionHandler;
 use Symfony\Component\HttpFoundation\Response;
 use UntangleDev\LaravelSessions\Contracts\GeoLocator;
+use UntangleDev\LaravelSessions\Events\SessionAnomalyDetected;
+use UntangleDev\LaravelSessions\Events\SessionInactivityDetected;
 use UntangleDev\LaravelSessions\Events\SessionStarted;
 use UntangleDev\LaravelSessions\Events\SessionTrackingSkipped;
 use UntangleDev\LaravelSessions\Models\Session;
@@ -71,16 +73,56 @@ class TrackSessions
 
         $userAgent = config('laravel-sessions.tracking.capture_user_agent', true) ? $request->userAgent() : null;
 
+        $previousFingerprint = $meta->fingerprint;
+        $previousIp = $meta->ip_address;
+        $previousUserAgent = $meta->user_agent;
+        $previousLastActive = $meta->last_active_at;
+        $previousStartedAt = $meta->started_at;
+
         $meta->ip_address = $ip;
         $meta->user_agent = $userAgent;
 
+        $currentFingerprint = null;
         if (config('laravel-sessions.fingerprint.enabled', true) && $ip && $userAgent) {
-            $meta->fingerprint = Fingerprint::make($ip, $userAgent);
+            $currentFingerprint = Fingerprint::make($ip, $userAgent);
+            $meta->fingerprint = $currentFingerprint;
         }
         $meta->last_active_at = now();
 
+        $scope = strtolower((string) config('laravel-sessions.trust.scope', 'device'));
+        if ($scope === 'device' && $meta->fingerprint && $meta->user_id) {
+            $trustedUntil = $this->manager->resolveDeviceTrust($meta);
+            if ($trustedUntil) {
+                $meta->trusted_until = $trustedUntil;
+            }
+        }
+
         if ($this->shouldResolveLocation($ipMode, $meta->ip_address) && !$meta->location) {
             $meta->location = $this->locator->locate($meta->ip_address);
+        }
+
+        if (!$isNew && $this->shouldDetectInactivity($previousLastActive, $previousStartedAt)) {
+            $action = $this->inactivityAction();
+            event(new SessionInactivityDetected($meta, $this->idleExceeded($previousLastActive), $this->maxAgeExceeded($previousStartedAt)));
+
+            if ($action === 'revoke') {
+                $meta->save();
+                $this->manager->revoke($sessionId);
+                return;
+            }
+        }
+
+        if (!$isNew && $this->shouldDetectAnomaly($previousFingerprint, $currentFingerprint, $previousIp, $ip, $previousUserAgent, $userAgent)) {
+            $meta->anomaly_detected_at = now();
+            $meta->anomaly_count = (int) ($meta->anomaly_count ?? 0) + 1;
+
+            event(new SessionAnomalyDetected($meta, $previousFingerprint, $currentFingerprint));
+
+            if ($this->anomalyAction() === 'revoke') {
+                $meta->save();
+                $this->manager->revoke($sessionId);
+                return;
+            }
         }
 
         $meta->save();
@@ -132,5 +174,100 @@ class TrackSessions
         }
 
         return (bool) $ip;
+    }
+
+    private function shouldDetectInactivity(?\Carbon\CarbonInterface $lastActiveAt, ?\Carbon\CarbonInterface $startedAt): bool
+    {
+        $config = config('laravel-sessions.inactivity', []);
+        if (!($config['enabled'] ?? false)) {
+            return false;
+        }
+
+        $action = $this->inactivityAction();
+        if ($action === 'none') {
+            return false;
+        }
+
+        return $this->idleExceeded($lastActiveAt) || $this->maxAgeExceeded($startedAt);
+    }
+
+    private function inactivityAction(): string
+    {
+        return strtolower((string) config('laravel-sessions.inactivity.action', 'revoke'));
+    }
+
+    private function idleExceeded(?\Carbon\CarbonInterface $lastActiveAt): bool
+    {
+        $maxIdle = config('laravel-sessions.inactivity.max_idle_minutes');
+        if ($maxIdle === null) {
+            return false;
+        }
+
+        if (!$lastActiveAt) {
+            return false;
+        }
+
+        return $lastActiveAt->lt(now()->subMinutes((int) $maxIdle));
+    }
+
+    private function maxAgeExceeded(?\Carbon\CarbonInterface $startedAt): bool
+    {
+        $maxAge = config('laravel-sessions.inactivity.max_session_hours');
+        if ($maxAge === null) {
+            return false;
+        }
+
+        if (!$startedAt) {
+            return false;
+        }
+
+        return $startedAt->lt(now()->subHours((int) $maxAge));
+    }
+
+    private function anomalyAction(): string
+    {
+        $action = config('laravel-sessions.tracking.anomaly_action');
+        if ($action === null) {
+            $action = config('laravel-sessions.tracking.inconsistency_action', 'event');
+        }
+
+        return strtolower((string) $action);
+    }
+
+    private function shouldDetectAnomaly(
+        ?string $previousFingerprint,
+        ?string $currentFingerprint,
+        ?string $previousIp,
+        ?string $currentIp,
+        ?string $previousUserAgent,
+        ?string $currentUserAgent
+    ): bool {
+        $detect = config('laravel-sessions.tracking.detect_anomalies');
+        if ($detect === null) {
+            $detect = config('laravel-sessions.tracking.detect_inconsistencies', true);
+        }
+
+        if (!$detect) {
+            return false;
+        }
+
+        $action = $this->anomalyAction();
+        if ($action === 'none') {
+            return false;
+        }
+
+        if ($previousFingerprint && $currentFingerprint) {
+            return $previousFingerprint !== $currentFingerprint;
+        }
+
+        if ($previousIp && $currentIp && $previousIp !== $currentIp) {
+            return true;
+        }
+
+        if ($previousUserAgent && $currentUserAgent && $previousUserAgent !== $currentUserAgent) {
+            return true;
+        }
+
+        return false;
     }
 }

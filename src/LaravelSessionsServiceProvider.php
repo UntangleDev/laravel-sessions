@@ -17,6 +17,8 @@ use UntangleDev\LaravelSessions\Console\PruneSessionsCommand;
 use UntangleDev\LaravelSessions\Console\RevokeSessionCommand;
 use UntangleDev\LaravelSessions\Console\RevokeUserSessionsCommand;
 use UntangleDev\LaravelSessions\Console\ListUserSessionsCommand;
+use UntangleDev\LaravelSessions\Listeners\RevokeSessionOnLogout;
+use Illuminate\Auth\Events\Logout;
 
 class LaravelSessionsServiceProvider extends ServiceProvider
 {
@@ -75,6 +77,10 @@ class LaravelSessionsServiceProvider extends ServiceProvider
                 PruneSessionsCommand::class,
                 ListUserSessionsCommand::class,
             ]);
+        }
+
+        if ($this->app->bound('events')) {
+            $this->app['events']->listen(Logout::class, RevokeSessionOnLogout::class);
         }
     }
 }
